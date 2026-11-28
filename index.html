@@ -153,6 +153,7 @@ footer a{color:var(--accent)}
   <footer>
     <p>This year's 100th parade was postponed from Thursday to Saturday, Nov 28 because of the storm. It steps off at 8:30 AM ET from West 77th Street and Central Park West and runs about 2.5 miles to Macy's at 34th Street and 7th Avenue.</p>
     <p>Macy's does not publish live GPS for its balloons, so every position here is an estimate. Balloons marked “seen” first appeared on the broadcast at that time, which the map treats as their step-off. Balloons marked “est.” are placed in the gaps in a guessed order. The balloon roster matches Macy's official lineup page, which does not publish a running order. The map moves everything at about 1.7 mph. That pace comes from Spider-Man reaching Herald Square around 10:34 and Bluey passing Columbus Circle around 10:27. If the map runs ahead of or behind what you see, use −5 / +5 min in Live mode to line it up.</p>
+    <p>Santa reached Herald Square at about 11:03 AM ET, ending the parade earlier than the noon schedule. Replay still uses the estimated pace, so its last balloons finish later than they really did.</p>
     <p>Balloons are grounded if sustained winds top 23 mph or gusts top 34 mph. Sources: <a href="https://www.today.com/popculture/news/live-blog/macys-thanksgiving-parade-saturday-balloons-2026-rcna610253">TODAY live blog</a>, <a href="https://www.nbcnews.com/news/us-news/live-blog/macys-thanksgiving-day-parade-100-anniversary-live-updates-rcna610860">NBC News live blog</a>, <a href="https://www.yahoo.com/news/us/live/macys-thanksgiving-day-parade-postponed-until-saturday-due-to-severe-weather--follow-live-updates-214611617.html">Yahoo live blog</a>, <a href="https://www.fox9.com/news/nyc-macys-thanksgiving-day-parade-2026-route-floats-performances">FOX 5 NY route and balloon list</a>.</p>
   </footer>
 </div>
@@ -211,6 +212,8 @@ footer a{color:var(--accent)}
   const MOVED = { 2026: Date.UTC(2026, 10, 28, 13, 30) };   // 100th parade postponed by weather to Sat Nov 28
   const paradeStart = y => { if (MOVED[y]) return MOVED[y]; const dow = new Date(Date.UTC(y, 10, 1)).getUTCDay(); const day = 1 + ((4 - dow + 7) % 7) + 21; return Date.UTC(y, 10, day, 13, 30); };
   const END_MIN = Math.ceil(LAST_FINISH) + 10;
+  // Reported end: Santa reached Herald Square at 11:03 AM ET (Yahoo live blog, citing 34th Street Partnership).
+  const ENDED_AT = Date.UTC(2026, 10, 28, 16, 3);
   const fmtTime = t => new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" }).format(t);
   const fmtDate = t => new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric", year: "numeric" }).format(t);
   const ord = n => { const s = ["th", "st", "nd", "rd"], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
@@ -349,7 +352,7 @@ footer a{color:var(--accent)}
 
     let wait = 0, onRoute = 0, done = 0, lead = null, maxD = 0;
     LINEUP.forEach(b => {
-      const d = distAt(b, elapsed);
+      const d = mode === "live" && realT >= ENDED_AT ? TOTAL : distAt(b, elapsed);
       b.d = d;
       if (d < 0) { wait++; b.el.style.opacity = 0; b.el.style.pointerEvents = "none"; }
       else if (d >= TOTAL) { done++; b.el.style.opacity = 0; b.el.style.pointerEvents = "none"; }
@@ -378,7 +381,9 @@ footer a{color:var(--accent)}
     // headline
     let h;
     const untilNext = nextStart - now();
-    if (mode === "live") {
+    if (mode === "live" && realT >= ENDED_AT) {
+      h = `<b>The parade is over.</b> Santa reached Herald Square at 11:03 AM ET to close the 100th parade. Switch to Replay to watch the estimated run again.`;
+    } else if (mode === "live") {
       if (elapsed < 0) h = `Step-off at 77th & CPW in <b>${countdown(-elapsed * 60000)}</b>. Balloons are inflated and waiting.`;
       else if (lead) h = `<b>${lead.name}</b> leads at ${placeText(lead.d)}.`;
       else h = done ? `<b>All balloons have reached Macy's.</b> See you next year.` : "";
