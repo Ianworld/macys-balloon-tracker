@@ -1,0 +1,408 @@
+<title>Parade Balloon Tracker</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* Layout: a parade-day field card. Street-grid map of the route on the left (top on phones), the lineup with ETAs at your spot beside it. */
+:root{
+  --bg:#EDF1F7; --surface:#FFFFFF; --ink:#15213D; --muted:#5A6680; --line:#D6DDE9;
+  --street:#DEE4EE; --avenue:#C9D2E1; --park:#CFE6C6; --park-ink:#4C7744;
+  --route:#E2343F; --accent:#2D5BDF; --ok:#1E8757; --wait:#8A6A12;
+  --display:"Bricolage Grotesque", "Avenir Next", system-ui, sans-serif;
+  --body:"Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono:"IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0D1322; --surface:#151D31; --ink:#E7ECF6; --muted:#97A3BD; --line:#29344F;
+  --street:#1F2940; --avenue:#2D3954; --park:#1C3626; --park-ink:#8CC287;
+  --route:#FF5C63; --accent:#86A6FF; --ok:#4CC88B; --wait:#E3C060; color-scheme:dark }}
+:root[data-theme="dark"]{
+  --bg:#0D1322; --surface:#151D31; --ink:#E7ECF6; --muted:#97A3BD; --line:#29344F;
+  --street:#1F2940; --avenue:#2D3954; --park:#1C3626; --park-ink:#8CC287;
+  --route:#FF5C63; --accent:#86A6FF; --ok:#4CC88B; --wait:#E3C060; color-scheme:dark }
+
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.45;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 40px}
+.wrap{max-width:1080px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+h1{font-family:var(--display);font-weight:800;font-size:clamp(1.7rem,5vw,2.4rem);line-height:1.05;margin:0;letter-spacing:-.01em;text-wrap:balance}
+.eyebrow{font-size:.72rem;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:600;margin:0 0 4px}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+.status{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.pill{display:inline-flex;align-items:center;gap:7px;font-weight:600;font-size:.78rem;letter-spacing:.08em;text-transform:uppercase;padding:5px 10px;border-radius:999px;border:1px solid currentColor}
+.pill.live{color:var(--route)} .pill.replay{color:var(--accent)}
+.pill i{width:8px;height:8px;border-radius:50%;background:currentColor}
+.pill.live i{animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.25}}
+.clock{font-family:var(--mono);font-size:1.5rem;font-variant-numeric:tabular-nums}
+.clock small{font-size:.75rem;color:var(--muted);margin-left:4px}
+.headline{flex:1 1 260px;min-width:0;color:var(--muted)}
+.headline b{color:var(--ink);font-weight:600}
+
+.controls{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--surface)}
+.seg button{border:0;background:none;color:var(--ink);font:600 .9rem var(--body);padding:8px 14px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.seg button:disabled{color:var(--muted);cursor:not-allowed}
+.btn{border:1px solid var(--line);background:var(--surface);color:var(--ink);font:600 .9rem var(--body);padding:8px 12px;border-radius:10px;cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.replay-row,.live-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;flex:1 1 320px;min-width:0}
+.replay-row input[type=range]{flex:1 1 160px;min-width:0;accent-color:var(--route)}
+select{font:500 .9rem var(--body);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 10px;max-width:100%}
+.hint{color:var(--muted);font-size:.85rem}
+
+.grid{display:grid;grid-template-columns:minmax(0,420px) minmax(0,1fr);gap:16px;align-items:start}
+@media (max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;min-width:0}
+.mapcard{padding:8px;position:sticky;top:calc(env(safe-area-inset-top,0px) + 12px)}
+@media (max-width:760px){.mapcard{position:static}}
+svg.map{display:block;width:100%;height:auto;max-height:78vh}
+.map text{font-family:var(--body);fill:var(--muted);font-size:9px}
+.map .lbl{paint-order:stroke;stroke:var(--surface);stroke-width:3px;stroke-linejoin:round}
+.map .bname{fill:var(--ink);font-weight:600;font-size:10px;paint-order:stroke;stroke:var(--surface);stroke-width:3px;stroke-linejoin:round}
+.map .b{cursor:pointer;transition:opacity .3s}
+.map .b circle{stroke:var(--ink);stroke-width:1.4}
+.map .b.sel circle{stroke-width:3}
+.map .b.sel .bname{font-size:12px}
+
+.side{padding:14px 16px;display:flex;flex-direction:column;gap:14px}
+.spot{display:flex;flex-direction:column;gap:6px}
+.spot label{font-weight:600;font-size:.85rem}
+.counts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.count{border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.count b{display:block;font-family:var(--display);font-size:1.5rem;line-height:1}
+.count span{font-size:.75rem;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+.count.route b{color:var(--route)} .count.done b{color:var(--ok)} .count.wait b{color:var(--wait)}
+ol.lineup{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.row{display:grid;grid-template-columns:22px 14px minmax(0,1fr) auto;align-items:center;gap:10px;padding:10px 6px;border-top:1px solid var(--line);cursor:pointer;border-radius:8px}
+.row:first-child{border-top:0}
+.row.sel{background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.row .n{font-family:var(--mono);color:var(--muted);font-size:.8rem;text-align:right}
+.row .dot{width:14px;height:14px;border-radius:50%;border:1.4px solid var(--ink)}
+.row .who{min-width:0}
+.row .who b{display:block;font-weight:600;overflow-wrap:anywhere}
+.row .who > span{font-size:.82rem;color:var(--muted)}
+.new{font:600 .62rem var(--body);letter-spacing:.08em;text-transform:uppercase;color:var(--accent);border:1px solid currentColor;border-radius:4px;padding:0 4px;margin-left:4px;vertical-align:2px}
+.eta{font-family:var(--mono);font-size:.78rem;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.eta em{display:block;font-style:normal;font-family:var(--body);font-size:.7rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.eta.soon{color:var(--route);font-weight:700}
+.eta.past{color:var(--muted)}
+footer{color:var(--muted);font-size:.82rem;max-width:68ch}
+footer a{color:var(--accent)}
+@media (prefers-reduced-motion:reduce){.pill.live i{animation:none}.map .b{transition:none}}
+</style>
+
+<div class="wrap">
+  <header>
+    <p class="eyebrow">100th Thanksgiving Day Parade · Sat Nov 28, 2026 · unofficial</p>
+    <h1>Parade Balloon Tracker</h1>
+  </header>
+
+  <section class="status" aria-live="polite">
+    <span id="pill" class="pill replay"><i></i><span id="pillText">Replay</span></span>
+    <span class="clock" id="clock">8:30<small>AM ET</small></span>
+    <div class="headline" id="headline">Loading…</div>
+  </section>
+
+  <section class="controls">
+    <div class="seg" role="group" aria-label="Mode">
+      <button id="modeLive" aria-pressed="false">Live</button>
+      <button id="modeReplay" aria-pressed="true">Replay</button>
+    </div>
+    <div class="replay-row" id="replayRow">
+      <button class="btn" id="play" aria-label="Pause replay">Pause</button>
+      <select id="speed" aria-label="Replay speed">
+        <option value="10">10×</option><option value="30" selected>30×</option><option value="60">60×</option><option value="120">120×</option>
+      </select>
+      <input type="range" id="scrub" min="-15" max="230" step="0.5" value="0" aria-label="Replay time">
+    </div>
+    <div class="live-row" id="liveRow" hidden>
+      <button class="btn" id="earlier" aria-label="Parade is 5 minutes earlier">−5 min</button>
+      <button class="btn" id="later" aria-label="Parade is 5 minutes later">+5 min</button>
+      <span class="hint" id="delayText">Running on schedule</span>
+    </div>
+  </section>
+
+  <div class="grid">
+    <div class="card mapcard"><svg class="map" id="map" viewBox="0 0 380 566" role="img" aria-label="Map of the parade route from Central Park West and 77th Street to Macy's at 34th Street"></svg></div>
+    <div class="card side">
+      <div class="spot">
+        <label for="spot">Where are you watching?</label>
+        <select id="spot"></select>
+      </div>
+      <div class="counts">
+        <div class="count wait"><b id="cWait">0</b><span>Staging</span></div>
+        <div class="count route"><b id="cRoute">0</b><span>On route</span></div>
+        <div class="count done"><b id="cDone">0</b><span>At Macy's</span></div>
+      </div>
+      <ol class="lineup" id="lineup"></ol>
+    </div>
+  </div>
+
+  <footer>
+    <p>This year's 100th parade was postponed from Thursday to Saturday, Nov 28 because of the storm. It steps off at 8:30 AM ET from West 77th Street and Central Park West and runs about 2.5 miles to Macy's at 34th Street and 7th Avenue.</p>
+    <p>Macy's does not publish live GPS for its balloons, so every position here is an estimate. Balloons marked “seen” are pinned to the time they were reported on the broadcast at Herald Square. Balloons marked “est.” are placed in the gaps in a guessed order. Between those points the map assumes a marching pace of about 2.5 mph. If the map runs ahead of or behind what you see, use −5 / +5 min in Live mode to line it up.</p>
+    <p>Balloons are grounded if sustained winds top 23 mph or gusts top 34 mph. Sources: <a href="https://www.today.com/popculture/news/live-blog/macys-thanksgiving-parade-saturday-balloons-2026-rcna610253">TODAY live blog</a>, <a href="https://www.fox9.com/news/nyc-macys-thanksgiving-day-parade-2026-route-floats-performances">FOX 5 NY route and balloon list</a>.</p>
+  </footer>
+</div>
+
+<script>
+(() => {
+  // ---- Route geometry (grid units: avenue index across, street number down) ----
+  // Avenues: 0 = Columbus/9th, 1 = CPW/8th, 2 = 7th, 3 = 6th, 4 = 5th, 5 = Madison
+  const SEGS = [
+    { len: 1440, a: [1, 77], b: [1, 59] },   // Central Park West, 77th to Columbus Circle
+    { len: 560,  a: [1, 59], b: [3, 59] },   // Central Park South to 6th Av
+    { len: 2000, a: [3, 59], b: [3, 34] },   // 6th Av down to Herald Square
+    { len: 280,  a: [3, 34], b: [2, 34] },   // W 34th St to Macy's at 7th Av
+  ];
+  const TOTAL = SEGS.reduce((s, g) => s + g.len, 0);
+  const SPEED = 67;                             // meters per minute (~2.5 mph) after passing Herald Square, and the cap before it
+  const HERALD = 4000;                          // route meters at Herald Square (34th & 6th), where TV coverage is
+  const X = a => 30 + a * 64, Y = s => 26 + (79 - s) * 11;
+
+  // 2026 (100th) parade. "seen" = reported passing the broadcast at that time (TODAY live blog);
+  // the rest are slotted into the gaps in an estimated order and are marked "est." on the page.
+  const LINEUP = [
+    ["Joe Cool & Woodstock", "#F4F6FA", "8:56", 1, 1], ["Felix the Cat", "#2B2B2B", "9:02"], ["Spider-Man", "#C92A3A", "9:08", 1],
+    ["Blue Hippopotamus", "#4F86C6", "9:14"], ["Billie Brightpaw", "#C98A4B", "9:20", 0, 1], ["Sorcerer's Apprentice Mickey", "#2E4FA8", "9:26", 0, 1],
+    ["Underdog", "#E8E8F0", "9:31", 0, 1], ["Derpy Tiger (KPop Demon Hunters)", "#4E6FD8", "9:35", 1], ["Pikachu & Eevee", "#F6CF2A", "9:40"],
+    ["Mario", "#D7263D", "9:45", 1], ["Gabby & Pandy Paws", "#E77FB3", "9:50"], ["SpongeBob & Gary", "#F2E04A", "9:54", 1],
+    ["Dora", "#E98A3A", "9:59"], ["Buckaroo Bob the Minion", "#F7D13A", "10:04", 1, 1], ["Bluey", "#5FA3E6", "10:08", 0, 1],
+    ["Hello Kitty", "#F4F6FA", "10:12", 1, 1], ["Diary of a Wimpy Kid", "#E04B3F", "10:20"], ["Earl the Squirrel", "#9C6B3E", "10:28", 0, 1],
+    ["Goku", "#F28C28", "10:36"], ["Marshall", "#D9493A", "10:44"], ["Buzz Lightyear", "#7D5BC7", "10:52"],
+    ["Noorah", "#3FA7A0", "11:00"], ["PAC-MAN", "#F5D000", "11:08"], ["Goldbear", "#E3B23C", "11:16"],
+    ["Smokey Bear", "#8A5A32", "11:24"], ["Pillsbury Doughboy", "#F0EDE4", "11:32"], ["Shrek's Onion Carriage", "#8DB672", "11:40"],
+    ["Santa's Sleigh (finale)", "#B3122E", "11:55"],
+  ].map(([name, color, hhmm, seen, isNew], i) => {
+    const [h, mi] = hhmm.split(":").map(Number);
+    const tH = (h - 8) * 60 + mi - 30;                         // minutes after 8:30 step-off at Herald Square
+    const tS = Math.max(0, tH - HERALD / SPEED);               // step-off from 77th St
+    return { id: i, name, color, hhmm, seen: !!seen, isNew: !!isNew, tH, tS };
+  });
+  const LAST_FINISH = Math.max(...LINEUP.map(b => b.tH)) + (TOTAL - HERALD) / SPEED;
+  const distAt = (b, el) => el < b.tS ? -1 - (b.tS - el) * SPEED : el <= b.tH ? (el - b.tS) / (b.tH - b.tS) * HERALD : HERALD + (el - b.tH) * SPEED;
+  const timeAtDist = (b, d) => d <= HERALD ? b.tS + d / HERALD * (b.tH - b.tS) : b.tH + (d - HERALD) / SPEED;
+
+  const SPOTS = [
+    ["CPW & W 75th St", 2 * 80], ["CPW & W 72nd St", 5 * 80], ["CPW & W 68th St", 9 * 80], ["CPW & W 65th St", 12 * 80],
+    ["CPW & W 61st St", 16 * 80], ["Columbus Circle", 1440], ["Central Park South & 7th Av", 1720],
+    ["6th Av & W 57th St", 2160], ["6th Av & W 54th St", 2400], ["6th Av & W 50th St (Radio City)", 2720],
+    ["6th Av & W 47th St", 2960], ["6th Av & W 44th St", 3200], ["6th Av & W 42nd St (Bryant Park)", 3360],
+    ["6th Av & W 38th St", 3680], ["Herald Square (34th & 6th)", 4000], ["Macy's (34th & 7th)", TOTAL],
+  ];
+
+  // ---- Time helpers: parade is the 4th Thursday of November, 8:30 AM ET (EST = UTC-5) ----
+  const MOVED = { 2026: Date.UTC(2026, 10, 28, 13, 30) };   // 100th parade postponed by weather to Sat Nov 28
+  const paradeStart = y => { if (MOVED[y]) return MOVED[y]; const dow = new Date(Date.UTC(y, 10, 1)).getUTCDay(); const day = 1 + ((4 - dow + 7) % 7) + 21; return Date.UTC(y, 10, day, 13, 30); };
+  const END_MIN = Math.ceil(LAST_FINISH) + 10;
+  const fmtTime = t => new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" }).format(t);
+  const fmtDate = t => new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric", year: "numeric" }).format(t);
+  const ord = n => { const s = ["th", "st", "nd", "rd"], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
+
+  function pointAt(d) {
+    let r = Math.max(0, Math.min(TOTAL, d));
+    for (const g of SEGS) { if (r <= g.len) { const f = r / g.len; return [g.a[0] + (g.b[0] - g.a[0]) * f, g.a[1] + (g.b[1] - g.a[1]) * f, g]; } r -= g.len; }
+    const g = SEGS[SEGS.length - 1]; return [g.b[0], g.b[1], g];
+  }
+  function placeText(d) {
+    if (d < 1440) return "Central Park West at W " + ord(Math.round(77 - d / 80)) + " St";
+    if (d < 1520) return "Columbus Circle";
+    if (d < 2000) return "Central Park South near " + (d < 1840 ? "7th Av" : "6th Av");
+    if (d < 4000) { const s = Math.round(59 - (d - 2000) / 80); return s === 42 ? "6th Av at Bryant Park" : s === 50 ? "6th Av at Radio City" : "6th Av at W " + ord(s) + " St"; }
+    return "W 34th St, passing Macy's";
+  }
+
+  // ---- Build the map ----
+  const svg = document.getElementById("map");
+  let m = "";
+  m += `<rect x="${X(1)}" y="0" width="${X(4) - X(1)}" height="${Y(59)}" fill="var(--park)"/>`;
+  m += `<text x="${(X(1) + X(4)) / 2}" y="${Y(68)}" text-anchor="middle" style="fill:var(--park-ink);font-weight:600;font-size:11px;letter-spacing:.12em">CENTRAL PARK</text>`;
+  m += `<rect x="${X(3)}" y="${Y(42)}" width="${X(4) - X(3)}" height="${Y(40) - Y(42)}" fill="var(--park)"/>`;
+  m += `<text x="${(X(3) + X(4)) / 2}" y="${Y(41) + 3}" text-anchor="middle" style="fill:var(--park-ink);font-size:8px">Bryant Park</text>`;
+  for (let s = 32; s <= 80; s++) {
+    const major = [34, 42, 57, 59, 72, 79].includes(s), w = major ? 2.4 : 1;
+    if (s > 59) m += `<line x1="0" x2="${X(1)}" y1="${Y(s)}" y2="${Y(s)}" stroke="var(--street)" stroke-width="${w}"/><line x1="${X(4)}" x2="380" y1="${Y(s)}" y2="${Y(s)}" stroke="var(--street)" stroke-width="${w}"/>`;
+    else m += `<line x1="0" x2="380" y1="${Y(s)}" y2="${Y(s)}" stroke="var(--street)" stroke-width="${w}"/>`;
+  }
+  [[0, 0], [1, 0], [2, Y(59)], [3, Y(59)], [4, 0], [5, 0]].forEach(([a, y0]) => m += `<line x1="${X(a)}" x2="${X(a)}" y1="${y0}" y2="${Y(32)}" stroke="var(--avenue)" stroke-width="3"/>`);
+  m += `<polyline points="${X(1)},${Y(59)} ${X(2)},${Y(46)} ${X(3)},${Y(34.5)} ${X(3.35)},${Y(32)}" fill="none" stroke="var(--avenue)" stroke-width="2.5" stroke-dasharray="5 4"/>`;
+  m += `<text class="lbl" x="${X(2) + 6}" y="${Y(45)}">Times Sq</text>`;
+  m += `<text class="lbl" x="${X(1) + 6}" y="${Y(51)}" transform="rotate(52 ${X(1) + 6} ${Y(51)})">Broadway</text>`;
+  m += `<rect x="${X(2) + 3}" y="${Y(35) + 1}" width="${X(3) - X(2) - 6}" height="${Y(34) - Y(35) - 4}" rx="2" fill="var(--route)" opacity=".18"/>`;
+  m += `<text x="${(X(2) + X(3)) / 2}" y="${Y(35) - 3}" text-anchor="middle" class="lbl" style="fill:var(--route);font-weight:700;font-size:10px">Macy's</text>`;
+  m += `<rect x="${X(0) + 3}" y="0" width="${X(1) - X(0) - 6}" height="${Y(77) - 4}" rx="3" fill="var(--avenue)" opacity=".55"/>`;
+  m += `<text x="${(X(0) + X(1)) / 2}" y="${Y(78.6)}" text-anchor="middle" style="font-size:8px;fill:var(--ink)">Balloon</text><text x="${(X(0) + X(1)) / 2}" y="${Y(77.7)}" text-anchor="middle" style="font-size:8px;fill:var(--ink)">inflation</text>`;
+  const routePts = [SEGS[0].a, ...SEGS.map(g => g.b)].map(([a, s]) => `${X(a)},${Y(s)}`).join(" ");
+  m += `<polyline points="${routePts}" fill="none" stroke="var(--route)" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" opacity=".28"/>`;
+  m += `<polyline id="covered" points="" fill="none" stroke="var(--route)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>`;
+  m += `<circle cx="${X(1)}" cy="${Y(59)}" r="7" fill="var(--surface)" stroke="var(--avenue)" stroke-width="2"/>`;
+  m += `<text class="lbl" x="${X(1) - 9}" y="${Y(59) + 14}" text-anchor="end">Columbus Cir</text>`;
+  [[79, "W 79"], [72, "W 72"], [65, "W 65"], [59, "W 59"], [57, "W 57"], [50, "W 50"], [42, "W 42"], [34, "W 34"]].forEach(([s, t]) => m += `<text class="lbl" x="2" y="${Y(s) - 2}">${t}</text>`);
+  [[0, "9 Av"], [1, "CPW/8 Av"], [2, "7 Av"], [3, "6 Av"], [4, "5 Av"], [5, "Madison"]].forEach(([a, t]) => m += `<text class="lbl" x="${X(a)}" y="${Y(32) + 14}" text-anchor="middle">${t}</text>`);
+  m += `<circle cx="${X(1)}" cy="${Y(77)}" r="5" fill="var(--route)"/><text class="lbl" x="${X(1) + 9}" y="${Y(77) + 3}" style="fill:var(--route);font-weight:700">Step-off</text>`;
+  m += `<text id="waitBadge" class="lbl" x="${X(1) + 9}" y="${Y(77) + 15}" style="fill:var(--wait);font-weight:600"></text>`;
+  m += `<text id="doneBadge" class="lbl" x="${(X(2) + X(3)) / 2}" y="${Y(34) + 14}" text-anchor="middle" style="fill:var(--ok);font-weight:600"></text>`;
+  m += `<g id="you" style="display:none"><path d="M0,-9 L7,0 L0,9 L-7,0Z" fill="var(--accent)" stroke="var(--surface)" stroke-width="2"/><text class="lbl" x="-10" y="4" text-anchor="end" style="fill:var(--accent);font-weight:700;font-size:10px">You</text></g>`;
+  m += `<g id="balloons"></g>`;
+  svg.innerHTML = m;
+
+  const bLayer = svg.querySelector("#balloons");
+  LINEUP.forEach(b => {
+    const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    g.setAttribute("class", "b"); g.dataset.id = b.id;
+    g.innerHTML = `<circle r="7.5" fill="${b.color}"/><text class="bname" x="11" y="3.5">${b.name.replace(" (finale)", "")}</text>`;
+    g.addEventListener("click", () => select(b.id, true));
+    bLayer.appendChild(g); b.el = g;
+  });
+
+  // ---- Lineup list ----
+  const spotSel = document.getElementById("spot");
+  SPOTS.forEach(([t, d], i) => spotSel.add(new Option(t, i)));
+  const store = { get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+  spotSel.value = store.get("spot", 9);
+
+  const list = document.getElementById("lineup");
+  LINEUP.forEach(b => {
+    const li = document.createElement("li");
+    li.className = "row"; li.tabIndex = 0;
+    li.innerHTML = `<span class="n">${b.id + 1}</span><span class="dot" style="background:${b.color}"></span><span class="who"><b>${b.name}${b.isNew ? ' <small class="new">New</small>' : ""}</b><span></span></span><span class="eta"></span>`;
+    li.addEventListener("click", () => select(b.id));
+    li.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(b.id); } });
+    list.appendChild(li); b.row = li; b.loc = li.querySelector(".who span"); b.eta = li.querySelector(".eta");
+  });
+
+  let selected = null;
+  function select(id, scroll) {
+    selected = selected === id ? null : id;
+    LINEUP.forEach(b => { b.el.classList.toggle("sel", b.id === selected); b.row.classList.toggle("sel", b.id === selected); });
+    if (selected !== null) bLayer.appendChild(LINEUP[selected].el);
+    if (scroll && selected !== null) LINEUP[selected].row.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+
+  // ---- Mode & clock ----
+  const now = () => Date.now();
+  const yr = new Date().getUTCFullYear();
+  const thisStart = paradeStart(yr);
+  const inWindow = t => t >= thisStart - 60 * 60000 && t <= thisStart + END_MIN * 60000;
+  const lastStart = now() >= thisStart - 60 * 60000 ? thisStart : paradeStart(yr - 1);
+  const nextStart = now() <= thisStart + END_MIN * 60000 ? thisStart : paradeStart(yr + 1);
+
+  let mode = inWindow(now()) ? "live" : "replay";
+  let delay = store.get("delay", 0);
+  let replayMin = 0, playing = true, speed = 30;
+
+  const $ = id => document.getElementById(id);
+  const liveBtn = $("modeLive"), repBtn = $("modeReplay");
+  function setMode(mo) {
+    mode = mo;
+    liveBtn.setAttribute("aria-pressed", mo === "live"); repBtn.setAttribute("aria-pressed", mo === "replay");
+    $("replayRow").hidden = mo !== "replay"; $("liveRow").hidden = mo !== "live";
+    $("pill").className = "pill " + mo; $("pillText").textContent = mo === "live" ? "Live estimate" : "Replay";
+    render(true);
+  }
+  liveBtn.onclick = () => setMode("live"); repBtn.onclick = () => setMode("replay");
+  // Live is useful on parade day (from an hour before step-off); otherwise it would just show everyone staging.
+  const liveAvailable = now() >= thisStart - 6 * 3600000 && now() <= thisStart + END_MIN * 60000;
+  if (!liveAvailable) { liveBtn.disabled = true; liveBtn.title = "Live opens on parade day, " + fmtDate(nextStart); }
+
+  $("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "Pause" : "Play"; $("play").setAttribute("aria-label", playing ? "Pause replay" : "Play replay"); };
+  $("speed").onchange = e => speed = +e.target.value;
+  $("scrub").oninput = e => { replayMin = +e.target.value; render(true); };
+  const showDelay = () => $("delayText").textContent = delay === 0 ? "Running on schedule" : `Running ${Math.abs(delay)} min ${delay > 0 ? "late" : "early"}`;
+  $("earlier").onclick = () => { delay -= 5; store.set("delay", delay); showDelay(); render(true); };
+  $("later").onclick = () => { delay += 5; store.set("delay", delay); showDelay(); render(true); };
+  spotSel.onchange = () => { store.set("spot", +spotSel.value); render(true); };
+  showDelay();
+
+  function countdown(ms) {
+    const d = Math.floor(ms / 86400000), h = Math.floor(ms % 86400000 / 3600000), mi = Math.floor(ms % 3600000 / 60000);
+    return d > 0 ? `${d} day${d === 1 ? "" : "s"}` : h > 0 ? `${h} h ${mi} min` : `${mi} min`;
+  }
+
+  // ---- Render ----
+  let lastList = 0;
+  function render(force) {
+    const base = mode === "live" ? thisStart : lastStart;
+    const shift = mode === "live" ? delay : 0;
+    const realT = mode === "live" ? now() : base + replayMin * 60000;
+    const elapsed = (realT - base) / 60000 - shift;                 // minutes since (possibly delayed) step-off
+    const spotD = SPOTS[+spotSel.value][1];
+
+    $("clock").innerHTML = fmtTime(realT).replace(/ (AM|PM)/, "<small>$1 ET</small>");
+    if (mode === "replay") $("scrub").value = replayMin;
+
+    let wait = 0, onRoute = 0, done = 0, lead = null, maxD = 0;
+    LINEUP.forEach(b => {
+      const d = distAt(b, elapsed);
+      b.d = d;
+      if (d < 0) { wait++; b.el.style.opacity = 0; b.el.style.pointerEvents = "none"; }
+      else if (d >= TOTAL) { done++; b.el.style.opacity = 0; b.el.style.pointerEvents = "none"; }
+      else {
+        onRoute++; if (!lead) lead = b; maxD = Math.max(maxD, d);
+        const [a, s, g] = pointAt(d);
+        b.el.setAttribute("transform", `translate(${X(a)},${Y(s)})`);
+        b.el.style.opacity = 1; b.el.style.pointerEvents = "auto";
+        const t = b.el.querySelector("text");
+        if (g === SEGS[1] || g === SEGS[3]) { t.setAttribute("x", 0); t.setAttribute("y", -12); t.setAttribute("text-anchor", "middle"); }
+        else { t.setAttribute("x", 11); t.setAttribute("y", 3.5); t.setAttribute("text-anchor", "start"); }
+      }
+    });
+    if (lastStart && LINEUP[0].d > 0) maxD = Math.min(TOTAL, LINEUP[0].d);
+    // highlight the stretch of route the lead unit has covered
+    const pts = []; let acc = 0;
+    if (maxD > 0) { pts.push(SEGS[0].a); for (const g of SEGS) { if (acc + g.len < maxD) { pts.push(g.b); acc += g.len; } else break; } const p = pointAt(maxD); pts.push([p[0], p[1]]); }
+    svg.querySelector("#covered").setAttribute("points", pts.map(([a, s]) => `${X(a)},${Y(s)}`).join(" "));
+    svg.querySelector("#waitBadge").textContent = wait ? `${wait} waiting` : "";
+    svg.querySelector("#doneBadge").textContent = done ? `${done} finished` : "";
+    const yp = pointAt(spotD); const you = svg.querySelector("#you");
+    you.style.display = ""; you.setAttribute("transform", `translate(${X(yp[0])},${Y(yp[1])})`);
+
+    $("cWait").textContent = wait; $("cRoute").textContent = onRoute; $("cDone").textContent = done;
+
+    // headline
+    let h;
+    const untilNext = nextStart - now();
+    if (mode === "live") {
+      if (elapsed < 0) h = `Step-off at 77th & CPW in <b>${countdown(-elapsed * 60000)}</b>. Balloons are inflated and waiting.`;
+      else if (lead) h = `<b>${lead.name}</b> leads at ${placeText(lead.d)}.`;
+      else h = done ? `<b>All balloons have reached Macy's.</b> See you next year.` : "";
+    } else {
+      const which = `${fmtDate(lastStart)} parade, estimated`;
+      h = lead ? `${which}. <b>${lead.name}</b> leads at ${placeText(lead.d)}.` : elapsed < 0 ? `${which}. Waiting for the 8:30 step-off.` : `${which}. Everyone is at Macy's.`;
+      if (!liveAvailable) h += ` Live tracking opens ${fmtDate(nextStart)}, in ${countdown(untilNext)}.`;
+    }
+    $("headline").innerHTML = h;
+
+    // list (throttled)
+    const t0 = performance.now();
+    if (!force && t0 - lastList < 250) return;
+    lastList = t0;
+    LINEUP.forEach(b => {
+      const tag = b.seen ? ` · seen ${b.hhmm}` : " · est.";
+      b.loc.textContent = (b.d < 0 ? (b.d > -SPEED * 15 ? "Lining up on W 77th St" : "Staging near the museum") : b.d >= TOTAL ? "Finished at Macy's" : placeText(b.d)) + tag;
+      const passMin = timeAtDist(b, spotD);                        // minutes after 8:30 it reaches your spot
+      const diff = passMin - elapsed;
+      const passClock = fmtTime(base + (passMin + shift) * 60000);
+      b.eta.className = "eta" + (diff < 0 ? " past" : diff <= 10 ? " soon" : "");
+      b.eta.innerHTML = diff < 0 ? `<em>Passed you</em>${passClock}` : diff < 1 ? `<em>At your spot</em>now` : diff <= 60 ? `<em>Reaches you</em>in ${Math.round(diff)} min` : `<em>Reaches you</em>${passClock}`;
+    });
+  }
+
+  let prev = performance.now();
+  function frame(t) {
+    const dt = t - prev; prev = t;
+    if (mode === "replay" && playing) {
+      replayMin += dt / 60000 * speed;
+      if (replayMin > END_MIN) replayMin = -15;
+    }
+    render(false);
+    requestAnimationFrame(frame);
+  }
+  setMode(mode);
+  requestAnimationFrame(frame);
+})();
+</script>
